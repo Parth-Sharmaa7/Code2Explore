@@ -1,0 +1,62 @@
+.ai-questions-container {
+  min-height: 100vh;
+  padding: 50px 8%;
+  background: #0f172a;
+  color: white;
+  text-align: center;
+}
+
+.ai-questions-container h1 {
+  font-size: 36px;
+  color: #a78bfa;
+  margin-bottom: 15px;
+}
+
+.ai-questions-container p {
+  color: #cbd5e1;
+  margin-bottom: 25px;
+}
+
+.ai-questions-container button {
+  background: #7c3aed;
+  color: white;
+  border: none;
+  padding: 14px 28px;
+  border-radius: 8px;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.ai-questions-container button:hover {
+  background: #6d28d9;
+}
+
+.ai-questions-container button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.questions-list {
+  max-width: 800px;
+  margin: 40px auto;
+  text-align: left;
+}
+
+.questions-list h2 {
+  color: #a78bfa;
+  margin-bottom: 20px;
+}
+
+.question-card {
+  background: #1e293b;
+  padding: 20px;
+  margin-bottom: 15px;
+  border-radius: 10px;
+  border: 1px solid #334155;
+  color: #f1f5f9;
+}
+
+.ai-error {
+  color: #f87171 !important;
+  margin-top: 20px;
+}
