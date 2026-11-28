@@ -9,6 +9,20 @@ const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
 });
 
+// Check available Gemini models
+ai.models
+  .list()
+  .then(async (result) => {
+    console.log("AVAILABLE GEMINI MODELS:");
+
+    for await (const model of result) {
+      console.log(JSON.stringify(model, null, 2));
+    }
+  })
+  .catch((error) => {
+    console.error("Model List Error:", error);
+  });
+
 // Verify logged-in user
 const verifyToken = (req, res, next) => {
   const token = req.headers.authorization?.split(" ")[1];
@@ -29,7 +43,7 @@ const verifyToken = (req, res, next) => {
   }
 };
 
-// Generate personalized interview questions
+// Generate 3 basic HR interview questions
 router.post("/generate", verifyToken, (req, res) => {
   db.query(
     "SELECT education, interests, skills FROM student_profiles WHERE user_id = ?",
@@ -42,61 +56,57 @@ router.post("/generate", verifyToken, (req, res) => {
         });
       }
 
-      if (results.length === 0) {
-        return res.status(400).json({
-          message: "Please complete your profile first",
-        });
-      }
-
-      const profile = results[0];
-
-      if (!profile.interests && !profile.skills) {
-        return res.status(400).json({
-          message: "Please add your interests and skills first",
-        });
-      }
+      const profile = results[0] || {};
 
       try {
         const prompt = `
-You are an expert interview preparation coach.
+You are an expert beginner-level interview preparation coach.
 
-Generate exactly 10 personalized interview questions for this student.
+Generate exactly 3 basic HR and personal interview questions
+for a college student or fresher.
 
+STUDENT PROFILE:
 Education: ${profile.education || "Not provided"}
 Interests: ${profile.interests || "Not provided"}
 Skills: ${profile.skills || "Not provided"}
 
 Requirements:
-1. Questions must match the student's skills and interests.
-2. Include technical and general interview questions.
-3. Start with beginner-level questions and gradually increase difficulty.
-4. Keep each question clear and practical.
-5. Return only a numbered list of 10 questions.
+1. Only basic HR and personal questions.
+2. Cover self-introduction, personality and career goals.
+3. Do not ask programming, Java, DSA or coding questions.
+4. Every question must have a sample answer.
+5. Use simple, natural English.
+6. Do not invent personal facts. Use placeholders if needed.
+
+Return ONLY valid JSON in this format:
+
+[
+  {
+    "category": "Self Introduction",
+    "difficulty": "Easy",
+    "question": "Tell me about yourself.",
+    "answer": "A sample answer..."
+  }
+]
+
+Generate exactly 3 objects.
 `;
 
         let response;
         let lastError;
 
-        const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
+        const models = ["gemini-3.6-flash", "gemini-3.5-flash-lite"];
 
         for (const model of models) {
           try {
             console.log("Trying Gemini model:", model);
 
-            response = await Promise.race([
-              ai.models.generateContent({
-                model: model,
-                contents: prompt,
-              }),
-              new Promise((_, reject) =>
-                setTimeout(
-                  () => reject(new Error("Gemini request timed out")),
-                  30000,
-                ),
-              ),
-            ]);
+            response = await ai.models.generateContent({
+              model,
+              contents: prompt,
+            });
 
-            console.log("AI questions generated using:", model);
+            console.log("Questions generated using:", model);
             break;
           } catch (error) {
             lastError = error;
@@ -108,29 +118,55 @@ Requirements:
           throw lastError;
         }
 
-        const questionTexts = response.text
-          .split("\n")
-          .map((line) => line.replace(/^\s*[*-]?\s*\d+[.)]\s*/, "").trim())
-          .filter((line) => line.length > 0);
+        let responseText = response.text.trim();
 
-        if (questionTexts.length === 0) {
-          throw new Error("No questions received from Gemini");
+        responseText = responseText
+          .replace(/^```json\s*/i, "")
+          .replace(/^```\s*/i, "")
+          .replace(/\s*```$/, "");
+
+        const questions = JSON.parse(responseText);
+
+        if (!Array.isArray(questions) || questions.length !== 3) {
+          throw new Error("Expected exactly 3 questions");
+        }
+
+        for (const item of questions) {
+          if (
+            !item.category ||
+            !item.difficulty ||
+            !item.question ||
+            !item.answer
+          ) {
+            throw new Error("Invalid question format");
+          }
         }
 
         const savedQuestions = await Promise.all(
-          questionTexts.map(
-            (question) =>
+          questions.map(
+            (item) =>
               new Promise((resolve, reject) => {
                 db.query(
-                  "INSERT INTO interview_questions (user_id, question_text) VALUES (?, ?)",
-                  [req.user.id, question],
+                  `INSERT INTO interview_questions
+                  (user_id, question_text, answer_text, category, difficulty)
+                  VALUES (?, ?, ?, ?, ?)`,
+                  [
+                    req.user.id,
+                    item.question,
+                    item.answer,
+                    item.category,
+                    item.difficulty,
+                  ],
                   (err, result) => {
                     if (err) {
                       reject(err);
                     } else {
                       resolve({
                         id: result.insertId,
-                        questionText: question,
+                        questionText: item.question,
+                        answerText: item.answer,
+                        category: item.category,
+                        difficulty: item.difficulty,
                       });
                     }
                   },
@@ -140,9 +176,8 @@ Requirements:
         );
 
         return res.status(200).json({
-          message: "Questions generated and saved successfully!",
-          questions: response.text,
-          savedQuestions: savedQuestions,
+          message: "Questions generated successfully!",
+          questions: savedQuestions,
         });
       } catch (error) {
         console.error("Gemini API Error:", error);
@@ -155,10 +190,16 @@ Requirements:
   );
 });
 
-// Get previously saved interview questions
+// Get saved interview questions
 router.get("/questions", verifyToken, (req, res) => {
   db.query(
-    `SELECT id, question_text
+    `SELECT
+      id,
+      question_text AS questionText,
+      answer_text AS answerText,
+      category,
+      difficulty,
+      created_at
      FROM interview_questions
      WHERE user_id = ?
      ORDER BY created_at DESC`,
@@ -166,6 +207,7 @@ router.get("/questions", verifyToken, (req, res) => {
     (err, results) => {
       if (err) {
         console.error("Questions Fetch Error:", err);
+
         return res.status(500).json({
           message: "Could not fetch questions",
         });

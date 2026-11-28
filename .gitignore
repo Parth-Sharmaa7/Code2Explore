@@ -29,3 +29,25 @@ dist-ssr
 
 # Uploaded videos
 backend/uploads/
+# Python virtual environment
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Temporary audio files
+speech-service/temp/
+
+# AI model cache
+.cache/
+*.safetensors
+
+# Private environment variables
+.env
+.env.*
+
+# Private recordings
+backend/uploads/
